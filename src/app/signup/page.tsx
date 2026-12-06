@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { AuthShell } from "@/components/auth/AuthShell";
 import { SignUpForm } from "@/components/auth/SignUpForm";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
+import { RedirectIfSignedIn } from "@/components/auth/RedirectIfSignedIn";
 
 export const metadata: Metadata = {
   title: "Sign Up · OpenPaint",
@@ -14,6 +15,7 @@ export default function SignUpPage() {
       title="Create account"
       subtitle="Start saving your vector projects to the cloud"
     >
+      <RedirectIfSignedIn />
       <div className="space-y-6">
         <GoogleSignInButton redirectTo="/" />
         <div className="relative">
