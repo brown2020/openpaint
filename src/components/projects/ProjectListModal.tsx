@@ -7,6 +7,7 @@ import { ProjectCard } from "./ProjectCard";
 import { NewProjectDialog } from "./NewProjectDialog";
 import { DeleteConfirmDialog } from "./DeleteConfirmDialog";
 import { useProjects } from "@/hooks/useProjects";
+import { useProjectStore } from "@/store/projectStore";
 import type { ProjectDocument } from "@/lib/firebase/firestore";
 import type { Size } from "@/types";
 
@@ -32,6 +33,7 @@ export function ProjectListModal({
     deleteProject,
     renameProject,
   } = useProjects();
+  const loadError = useProjectStore((state) => state.error);
 
   const [loading, setLoading] = useState(true);
   const [showNewDialog, setShowNewDialog] = useState(false);
@@ -92,9 +94,13 @@ export function ProjectListModal({
           {/* Header with New Project button */}
           <div className="flex justify-between items-center">
             <p className="text-sm text-gray-500">
-              {projects.length === 0
-                ? "No projects yet. Create your first one!"
-                : `${projects.length} project${projects.length !== 1 ? "s" : ""}`}
+              {loading
+                ? "Loading projects…"
+                : projects.length === 0
+                  ? loadError
+                    ? ""
+                    : "No projects yet. Create your first one!"
+                  : `${projects.length} project${projects.length !== 1 ? "s" : ""}`}
             </p>
             <button
               onClick={() => setShowNewDialog(true)}
@@ -117,12 +123,22 @@ export function ProjectListModal({
             </button>
           </div>
 
+          {!loading && loadError && (
+            <div
+              role="alert"
+              className="p-3 bg-red-50 border border-red-200 rounded-lg text-red-800 text-sm"
+            >
+              {loadError}
+            </div>
+          )}
+
           {/* Project Grid */}
           {loading ? (
             <div className="flex justify-center py-12">
               <LoadingSpinner size="lg" />
             </div>
           ) : projects.length === 0 ? (
+            loadError ? null : (
             <div className="text-center py-12">
               <div className="w-16 h-16 mx-auto mb-4 bg-gray-100 rounded-full flex items-center justify-center">
                 <svg
@@ -165,6 +181,7 @@ export function ProjectListModal({
                 Create Project
               </button>
             </div>
+            )
           ) : (
             <div className="grid grid-cols-2 md:grid-cols-3 gap-4 max-h-96 overflow-y-auto">
               {projects.map((project) => (
