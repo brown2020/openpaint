@@ -1,8 +1,10 @@
 name: Preview signed-in UI
 
-# Pre-main gate for apps with no signed-in server routes: signs in through the
-# real login form on this commit's Vercel preview and checks the user is still
-# signed in after a reload. Never skips.
+# Pre-main gate (OpenPaint has no server API routes): signs in through the real
+# login form on this commit's Vercel preview, checks signed-in-only UI on /,
+# /login and /signup, checks signed-out visitors are blocked from cloud
+# projects, and probes the Firestore/Storage rules with the session's ID token.
+# Never skips; posts the passed signed-in check count to preview-smoke/signed-in.
 
 on:
   push:
@@ -63,17 +65,31 @@ jobs:
           PREVIEW_URL: ${{ steps.preview.outputs.url }}
           E2E_EMAIL: ${{ secrets.E2E_EMAIL }}
           E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
-          E2E_SITE_PASSWORD: ${{ secrets.E2E_SITE_PASSWORD }}
         run: |
           set -euo pipefail
           # Playwright is installed outside the app so the app's lockfile is untouched.
           mkdir -p /tmp/pw && cp -r e2e-preview /tmp/pw/ && cd /tmp/pw
           npm init -y > /dev/null && npm i --no-audit --no-fund @playwright/test@1.65.2 > /dev/null
           npx playwright install --with-deps chromium > /dev/null
-          if npx playwright test -c e2e-preview/playwright.config.mjs; then
-            echo "result=success" >> "$GITHUB_OUTPUT"; echo "signed_in=1" >> "$GITHUB_OUTPUT"
+          code=0
+          npx playwright test -c e2e-preview/playwright.config.mjs || code=$?
+          [ -s e2e-preview/results.json ] || { echo "Playwright wrote no results" >&2; echo "result=failure" >> "$GITHUB_OUTPUT"; echo "signed_in=0" >> "$GITHUB_OUTPUT"; exit 1; }
+          # Each test is one distinct check; only passed "signed-in:" tests count toward the status.
+          specs='[.. | objects | select(has("specs")) | .specs[] | {title, ok: (.ok and all(.tests[]; .status == "expected"))}]'
+          signed_in=$(jq "$specs | map(select(.ok and (.title | startswith(\"signed-in:\")))) | length" e2e-preview/results.json)
+          signed_out=$(jq "$specs | map(select(.ok and (.title | startswith(\"signed-out:\")))) | length" e2e-preview/results.json)
+          clean=$(jq '(.errors | length) == 0 and .stats.unexpected == 0 and .stats.skipped == 0 and .stats.flaky == 0' e2e-preview/results.json)
+          {
+            echo "## Preview signed-in UI"
+            echo "Target: $PREVIEW_URL"
+            echo "Signed-in checks passed: $signed_in; signed-out checks passed: $signed_out"
+            echo
+            jq -r "$specs | .[] | \"- \(if .ok then \"PASS\" else \"FAIL\" end) \(.title)\"" e2e-preview/results.json
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$code" -eq 0 ] && [ "$clean" = "true" ] && [ "$signed_in" -gt 0 ] && [ "$signed_out" -gt 0 ]; then
+            echo "result=success" >> "$GITHUB_OUTPUT"; echo "signed_in=$signed_in" >> "$GITHUB_OUTPUT"
           else
-            echo "result=failure" >> "$GITHUB_OUTPUT"; echo "signed_in=0" >> "$GITHUB_OUTPUT"; exit 1
+            echo "result=failure" >> "$GITHUB_OUTPUT"; echo "signed_in=$signed_in" >> "$GITHUB_OUTPUT"; exit 1
           fi
       - name: Record the gate result on this commit
         if: always()
